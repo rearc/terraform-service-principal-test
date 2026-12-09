@@ -1,0 +1,28 @@
+# Terraform working directory (providers, modules)
+.terraform/
+
+# State files: contain the service principal's client secret
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Environment-specific values
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+
+# Local overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Databricks CLI config, in case one is copied here by mistake
+.databrickscfg
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
