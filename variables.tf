@@ -16,7 +16,18 @@ variable "workspace_id" {
 variable "sp_name" {
   description = "Display name of the new service principal."
   type        = string
-  default     = "sp-terraform-test"
+}
+
+variable "secret_lifetime_days" {
+  description = <<-EOT
+    Lifetime of the OAuth client secret, in days. Set this to your internal rotation policy (e.g. 90 or 180). Databricks allows at most 730 days. Changing it later replaces the scret, so consumers must pick up the new one. 
+    EOT
+    type = number
+
+    validation {
+      condition = var.secret_lifetime_days >= 1 && var.secret_lifetime_days <= 730 && floor(var.secret_lifetime_days) == var.secret_lifetime_days
+      error_message = "secret_lifetime_days must be a whole number of days between 1 and 730."
+    }
 }
 
 variable "manage_entitlements" {
