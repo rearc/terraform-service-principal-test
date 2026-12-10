@@ -2,11 +2,12 @@ account_profile   = "lakewatch-account"
 workspace_profile = "lakewatch-deployment-sp"
 workspace_id      = <workspace_id>
 
-sp_name = "sp-terraform-test"
+sp_name = "<service-principal-name>"
+secret_lifetime_days = 180 # set to internal rotation policy
+
+# set both catalog and schema, or neither
+catalog = "<catalog_name>"
+schema = "<schema_name>"
 
 # Optional, leave commented out until the checks pass:
 # manage_entitlements = true   # needs workspace admin on the workspace profile
-# create_warehouse = true      # needs workspace admin or allow-cluster-create
-
-catalog = "<catalog_name>"    # needs MANAGE or ownership on the catalog/schema
-schema = "<schema_name>"

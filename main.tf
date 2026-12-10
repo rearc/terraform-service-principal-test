@@ -1,29 +1,38 @@
 locals {
-  do_grants = var.catalog != null && var.schema != null
+  # Treat null and "" whitespace the same: "not set"
+  catalog = try(trimspace(var.catalog), "")
+  schema = try(trimspace(var.schema), "")
+
+  do_grants = local.catalog != "" && local.schema != ""
 }
 
-# ---------------------------------------------------------------------------
-# 1. Service principal (account level)
-# ---------------------------------------------------------------------------
+# Service principal (account level)
+
 resource "databricks_service_principal" "this" {
   provider     = databricks.account
   display_name = var.sp_name
+
+  lifecycle {
+    precondition {
+      condition = (local.catalog == "") == (local.schema == "")
+      error_message = "Set both `catalog` and `schema` to grant Unity Catalog access, or leave both unset to skip the grants. Only one of them is set."
+    }
+  }
 }
 
-# ---------------------------------------------------------------------------
-# 2. OAuth client secret (account level)
-#    Client ID = the service principal's application_id (see outputs.tf).
-#    Default lifetime is the maximum (2 years); a principal can have up to 5.
-# ---------------------------------------------------------------------------
+
+# OAuth client secret (account level)
+# Client ID = the service principal's application_id (see outputs.tf).
+# When the secret expires, the next `terraform apply` creates the new one.
+
 resource "databricks_service_principal_secret" "this" {
   provider = databricks.account
   service_principal_id = databricks_service_principal.this.id
+  lifetime = "${var.secret_lifetime_days * 24 * 60 * 60}s"
 }
 
-# ---------------------------------------------------------------------------
-# 3. Add the service principal to the workspace as a regular user.
-#    It then gets the workspace's default entitlements from the "users" group
-# ---------------------------------------------------------------------------
+# Add the service principal to the workspace as a regular user. It then gets the workspace's default entitlements from the "users" group
+
 resource "databricks_mws_permission_assignment" "workspace" {
   provider = databricks.account
   workspace_id = var.workspace_id
@@ -31,13 +40,10 @@ resource "databricks_mws_permission_assignment" "workspace" {
   permissions = ["USER"]
 }
 
-# ---------------------------------------------------------------------------
-# 3b. Optional: explicit workspace entitlements.
+# Optional: explicit workspace entitlements.
 #     Requires the workspace profile's identity to be a WORKSPACE ADMIN.
-#     Entitlements add up across groups: anything the "users" group has
-#     (e.g. unrestricted cluster creation) is still inherited and cannot be
-#     removed here.
-# ---------------------------------------------------------------------------
+#     Entitlements add up across groups: anything the "users" group has (e.g. unrestricted cluster creation) is still inherited and cannot be removed here.
+
 resource "databricks_entitlements" "this" {
   count = var.manage_entitlements ? 1 : 0
   provider = databricks.workspace
@@ -53,46 +59,15 @@ resource "databricks_entitlements" "this" {
   depends_on = [databricks_mws_permission_assignment.workspace]
 }
 
-# ---------------------------------------------------------------------------
-# 4. Optional: small SQL warehouse + CAN_USE for the service principal.
-#    databricks_permissions replaces the object's whole access list, so only
-#    use it on a warehouse this code creates.
-# ---------------------------------------------------------------------------
-resource "databricks_sql_endpoint" "this" {
-  count    = var.create_warehouse ? 1 : 0
-  provider = databricks.workspace
-
-  name = "${var.sp_name}-warehouse"
-  cluster_size = "2X-Small"
-  auto_stop_mins = 10
-  max_num_clusters = 1
-  enable_serverless_compute = true
-}
-
-resource "databricks_permissions" "warehouse" {
-  count = var.create_warehouse ? 1 : 0
-  provider = databricks.workspace
-
-  sql_endpoint_id = databricks_sql_endpoint.this[0].id
-
-  access_control {
-    service_principal_name = databricks_service_principal.this.application_id
-    permission_level = "CAN_USE"
-  }
-
-  depends_on = [databricks_mws_permission_assignment.workspace]
-}
-
-# ---------------------------------------------------------------------------
-# 5. Optional: Unity Catalog read access.
+# Optional: Unity Catalog read access.
 #    databricks_grant is additive: other principals' grants are left alone.
 #    The workspace profile's identity needs MANAGE (or ownership) on these.
-# ---------------------------------------------------------------------------
+
 resource "databricks_grant" "catalog" {
   count = local.do_grants ? 1 : 0
   provider = databricks.workspace
 
-  catalog = var.catalog
+  catalog = local.catalog
   principal = databricks_service_principal.this.application_id
   privileges = ["USE_CATALOG"]
 
@@ -103,7 +78,7 @@ resource "databricks_grant" "schema" {
   count = local.do_grants ? 1 : 0
   provider = databricks.workspace
 
-  schema = "${var.catalog}.${var.schema}"
+  schema = "${local.catalog}.${local.schema}"
   principal = databricks_service_principal.this.application_id
   privileges = ["USE_SCHEMA", "SELECT"] # SELECT here covers every table in the schema
 
